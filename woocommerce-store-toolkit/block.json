@@ -1,0 +1,16 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "woo-st/empty-cart",
+	"title": "Empty Cart Button",
+	"description": "Lets customers clear the cart in one click. Place it inside the Cart block.",
+	"category": "woocommerce",
+	"icon": "cart",
+	"textdomain": "woocommerce-store-toolkit",
+	"parent": [ "woocommerce/cart-items-block", "woocommerce/cart-totals-block" ],
+	"supports": {
+		"multiple": false
+	},
+	"editorScript": "woo-st-empty-cart-block",
+	"viewScript": "woo-st-empty-cart-frontend"
+}

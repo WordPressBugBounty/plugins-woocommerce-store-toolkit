@@ -134,6 +134,54 @@ function woo_st_enqueue_scripts( $hook ) {
 add_action( 'admin_enqueue_scripts', 'woo_st_enqueue_scripts' );
 
 /**
+ * Check whether the current User may permanently delete Products.
+ *
+ * This is the single source of truth for the permanent delete capability. The row action, the
+ * bulk action menu item and both request handlers all go through it, so the gate the UI
+ * applies and the gate the request handlers apply can never drift apart.
+ *
+ * @since 2.4.6
+ *
+ * @return bool True if the current User may permanently delete Products, false otherwise.
+ */
+function woo_st_user_can_permanently_delete_products() {
+
+    /**
+     * Filter the capability required to permanently delete Products.
+     *
+     * Loosening this capability does not hand out blanket delete rights: every Product named
+     * in the request is still checked individually with current_user_can( 'delete_post', $id ).
+     *
+     * @since 2.4.6 The filter itself predates this release; as of 2.4.6 it also gates both
+     *              request handlers, not just the admin UI.
+     *
+     * @param string $capability The required capability. Default 'manage_woocommerce'.
+     */
+    $capability = apply_filters( 'woo_st_permanent_delete_capability', 'manage_woocommerce' );
+
+    return current_user_can( $capability );
+}
+
+/**
+ * Stop the current request with a permission error.
+ *
+ * Answers 403 explicitly: a bare wp_die() would answer 500, and the status is what tells a
+ * permission failure apart from a server error.
+ *
+ * @since 2.4.6
+ *
+ * @return void
+ */
+function woo_st_permanent_delete_denied() {
+
+    wp_die(
+        esc_html__( 'Sorry, you are not allowed to permanently delete products.', 'woocommerce-store-toolkit' ),
+        esc_html__( 'Permission denied', 'woocommerce-store-toolkit' ),
+        array( 'response' => 403 )
+    );
+}
+
+/**
  * Add a permanent delete link to the Product CPT screen.
  *
  * @param array  $actions The existing row actions.
@@ -143,8 +191,8 @@ add_action( 'admin_enqueue_scripts', 'woo_st_enqueue_scripts' );
  */
 function woo_st_permanent_delete_link( $actions, $post ) {
 
-    // Check that the User can manage_woocommerce
-    if ( ! current_user_can( apply_filters( 'woo_st_permanent_delete_capability', 'manage_woocommerce' ) ) ) {
+    // Check that the User can permanently delete Products.
+    if ( ! woo_st_user_can_permanently_delete_products() ) {
         return $actions;
     }
 
@@ -171,45 +219,73 @@ function woo_st_permanent_delete_link( $actions, $post ) {
 
     $url = admin_url( 'edit.php?post_type=product&ids=' . $post_id . '&action=permanent_delete_product' );
 
-    $actions['permanent_delete'] = '<span class="delete"><a href="' . wp_nonce_url( $url, 'woo_st-permanent_delete_' . $post_id ) . '" title="' . esc_attr__( 'Permanently delete this product', 'woocommerce-store-toolkit' ) . '" rel="permalink">' . __( 'Delete Permanently', 'woocommerce' ) . '</a></span>';
+    $actions['permanent_delete'] = '<span class="delete"><a href="' . wp_nonce_url( $url, 'woo_st-permanent_delete_' . $post_id ) . '" title="' . esc_attr__( 'Permanently delete this product', 'woocommerce-store-toolkit' ) . '" rel="permalink">' . esc_html__( 'Delete Permanently', 'woocommerce-store-toolkit' ) . '</a></span>';
 
     return $actions;
 }
 add_filter( 'post_row_actions', 'woo_st_permanent_delete_link', 10, 2 );
 add_filter( 'page_row_actions', 'woo_st_permanent_delete_link', 10, 2 );
 
+/**
+ * Handle the permanent delete row action on the Product CPT screen.
+ *
+ * @since 2.4.6 Gated on the permanent delete capability and on the per Product delete check.
+ *
+ * @return void
+ */
 function woo_st_permanent_delete_product_action() {
 
-    if ( empty( $_REQUEST['ids'] ) ) {
-        wp_die( __( 'No product to permanently delete has been supplied!', 'woocommerce-store-toolkit' ) );
+    // Check the capability before the nonce, so a denial is attributable to the missing
+    // capability rather than to a nonce that the User was never able to obtain.
+    if ( ! woo_st_user_can_permanently_delete_products() ) {
+        woo_st_permanent_delete_denied();
+    }
+
+    if ( empty( $_REQUEST['ids'] ) || is_array( $_REQUEST['ids'] ) ) {
+        wp_die( esc_html__( 'No product to permanently delete has been supplied!', 'woocommerce-store-toolkit' ) );
     }
 
     // Get the original page
-    $id = isset( $_REQUEST['ids'] ) ? absint( $_REQUEST['ids'] ) : '';
+    $id = absint( wp_unslash( $_REQUEST['ids'] ) );
 
     check_admin_referer( 'woo_st-permanent_delete_' . $id );
 
-    // Delete the Post
-    $deleted = 0;
-    if ( ! empty( $id ) ) {
-        wp_delete_post( $id, true );
-        ++$deleted;
-        $post_type = 'product';
-        $url       = add_query_arg(
-            array(
-                'post_type' => $post_type,
-                'action'    => null,
-                '_wpnonce'  => null,
-                'ids'       => $id,
-                'deleted'   => $deleted,
-            ),
-            'edit.php'
+    // Only Products can be deleted through this action.
+    if ( 'product' !== get_post_type( $id ) ) {
+        wp_die(
+            esc_html__( 'Permanently delete Product failed, could not find original product:', 'woocommerce-store-toolkit' ) . ' ' . absint( $id ),
+            esc_html__( 'Product not found', 'woocommerce-store-toolkit' ),
+            array( 'response' => 404 )
         );
-        wp_redirect( $url );
-        exit();
-    } else {
-        wp_die( __( 'Permanently delete Product failed, could not find original product:', 'woocommerce' ) . ' ' . $id );
     }
+
+    // Check that the User may delete this particular Product.
+    if ( ! current_user_can( 'delete_post', $id ) ) {
+        woo_st_permanent_delete_denied();
+    }
+
+    // Delete the Post. Report what actually happened: the delete can still be short circuited
+    // by a third party through the pre_delete_post filter.
+    $deleted = wp_delete_post( $id, true ) ? 1 : 0;
+
+    $post_type = 'product';
+    $url       = add_query_arg(
+        array(
+            'post_type'      => $post_type,
+            'action'         => null,
+            '_wpnonce'       => null,
+            'ids'            => $id,
+            'deleted'        => $deleted,
+            // Report the Product that was not deleted, so a short circuited delete is not
+            // silently indistinguishable from a request that did nothing. The name is prefixed
+            // because core's own bulk edit redirects to this very screen with a generic
+            // "skipped".
+            'woo_st_skipped' => ( $deleted ? null : 1 ),
+        ),
+        'edit.php'
+    );
+    wp_redirect( $url );
+    exit();
 }
 add_action( 'admin_action_permanent_delete_product', 'woo_st_permanent_delete_product_action' );
 
@@ -217,8 +293,8 @@ function woo_st_permanent_delete_product_bulk_admin_footer() {
 
     global $post_type;
 
-    // Check that the User can manage_woocommerce
-    if ( ! current_user_can( apply_filters( 'woo_st_permanent_delete_capability', 'manage_woocommerce' ) ) ) {
+    // Check that the User can permanently delete Products.
+    if ( ! woo_st_user_can_permanently_delete_products() ) {
         return;
     }
 
@@ -238,8 +314,8 @@ function woo_st_permanent_delete_product_bulk_admin_footer() {
 <script type="text/javascript">
     jQuery(document).ready(function() {
         // Add Delete Permanently to bulk actions menu on the Products screen
-        jQuery('<option>').val('permanent_delete').text('<?php _e( 'Delete Permanently' ); ?>').appendTo("select[name='action']");
-        jQuery('<option>').val('permanent_delete').text('<?php _e( 'Delete Permanently' ); ?>').appendTo("select[name='action2']");
+        jQuery('<option>').val('permanent_delete').text('<?php echo esc_js( __( 'Delete Permanently', 'woocommerce-store-toolkit' ) ); ?>').appendTo("select[name='action']");
+        jQuery('<option>').val('permanent_delete').text('<?php echo esc_js( __( 'Delete Permanently', 'woocommerce-store-toolkit' ) ); ?>').appendTo("select[name='action2']");
     });
 </script>
 <?php
@@ -249,35 +325,68 @@ add_action( 'admin_footer-edit.php', 'woo_st_permanent_delete_product_bulk_admin
 
 function woo_st_permanent_delete_product_bulk_action() {
 
+    global $typenow;
+
+    // load-edit.php fires for every post type's list table. The handler only ever deletes
+    // Products and only ever redirects back to the Products screen, so leave every other
+    // list table's bulk actions to whoever owns them.
+    if ( 'product' !== $typenow ) {
+        return;
+    }
+
     $wp_list_table = _get_list_table( 'WP_Posts_List_Table' );
     $action        = $wp_list_table->current_action();
 
     switch ( $action ) {
 
         case 'permanent_delete':
+            // Check the capability before the nonce: "bulk-posts" is the generic list table
+            // nonce that every User who can reach edit.php already holds, so it authenticates
+            // the request but it does not authorise it.
+            if ( ! woo_st_user_can_permanently_delete_products() ) {
+                woo_st_permanent_delete_denied();
+            }
+
             check_admin_referer( 'bulk-posts' );
 
             if ( empty( $_REQUEST['post'] ) ) {
-                wp_die( __( 'No products to permanently delete have been supplied!', 'woocommerce-store-toolkit' ) );
+                wp_die( esc_html__( 'No products to permanently delete have been supplied!', 'woocommerce-store-toolkit' ) );
             }
 
-            $post_ids = ( isset( $_REQUEST['post'] ) ? array_map( 'absint', $_REQUEST['post'] ) : false );
+            $post_ids = array_map( 'absint', (array) wp_unslash( $_REQUEST['post'] ) );
 
-            $deleted = 0;
-            if ( ! empty( $post_ids ) ) {
-                foreach ( $post_ids as $post_id ) {
-                    wp_delete_post( $post_id, true );
-                    ++$deleted;
+            $deleted_ids = array();
+            foreach ( $post_ids as $post_id ) {
+                // Skip anything that is not a Product, and any Product this User is not
+                // allowed to delete. The request can name any ID, so each one is checked.
+                if ( 'product' !== get_post_type( $post_id ) || ! current_user_can( 'delete_post', $post_id ) ) {
+                    continue;
+                }
+
+                // Report what actually happened: the delete can still be short circuited by a
+                // third party through the pre_delete_post filter.
+                if ( wp_delete_post( $post_id, true ) ) {
+                    $deleted_ids[] = $post_id;
                 }
             }
+
+            // Everything submitted that did not end up deleted was left alone, whichever of the
+            // three reasons applied.
+            $skipped = count( $post_ids ) - count( $deleted_ids );
+
             $post_type = 'product';
             $url       = add_query_arg(
                 array(
-                    'post_type' => $post_type,
-                    'action'    => null,
-                    '_wpnonce'  => null,
-                    'deleted'   => $deleted,
-                    'ids'       => join( ',', $post_ids ),
+                    'post_type'      => $post_type,
+                    'action'         => null,
+                    '_wpnonce'       => null,
+                    'deleted'        => count( $deleted_ids ),
+                    'ids'            => ( empty( $deleted_ids ) ? null : join( ',', $deleted_ids ) ),
+                    // Carry the number of submitted IDs that were left alone, so the screen can
+                    // say so. Without it a request where everything was skipped reports
+                    // deleted=0 and shows no message at all. The name is prefixed because core's
+                    // own bulk edit redirects to this very screen with a generic "skipped".
+                    'woo_st_skipped' => ( $skipped > 0 ? $skipped : null ),
                 ),
                 'edit.php'
             );
@@ -292,6 +401,78 @@ function woo_st_permanent_delete_product_bulk_action() {
     }
 }
 add_action( 'load-edit.php', 'woo_st_permanent_delete_product_bulk_action' );
+
+/**
+ * Tell the User when a permanent delete request left some of the submitted Posts alone.
+ *
+ * Both handlers skip anything that is not a Product and any Product the current User may not
+ * delete, and a delete can still be short circuited through the pre_delete_post filter.
+ * Without this notice a request where everything was skipped reports deleted=0 and is
+ * indistinguishable from a request that was never made.
+ *
+ * @since 2.4.6
+ *
+ * @return void
+ */
+function woo_st_permanent_delete_skipped_notice() {
+
+    // Only the Products list table, which is the one screen either handler redirects to. The
+    // $typenow global is not specific enough here: it is set from the request on every admin
+    // screen, so any ?post_type=product URL would qualify.
+    $screen = get_current_screen();
+    if ( ! $screen || 'edit-product' !== $screen->id ) {
+        return;
+    }
+
+    // The message is only meaningful to someone who could have made the request.
+    if ( ! woo_st_user_can_permanently_delete_products() ) {
+        return;
+    }
+
+    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read only notice rendered from this plugin's own redirect; nothing is changed here.
+    $skipped = ( isset( $_GET['woo_st_skipped'] ) ? absint( wp_unslash( $_GET['woo_st_skipped'] ) ) : 0 );
+
+    if ( empty( $skipped ) ) {
+        return;
+    }
+
+    $message = sprintf(
+        /* translators: %s: number of submitted items that were not permanently deleted. */
+        _n(
+            '%s item was not permanently deleted: it is not a product, you are not allowed to delete it, or the deletion was blocked.',
+            '%s items were not permanently deleted: they are not products, you are not allowed to delete them, or the deletions were blocked.',
+            $skipped,
+            'woocommerce-store-toolkit'
+        ),
+        number_format_i18n( $skipped )
+    );
+
+    printf(
+        '<div class="notice notice-warning is-dismissible"><p>%s</p></div>',
+        esc_html( $message )
+    );
+}
+add_action( 'admin_notices', 'woo_st_permanent_delete_skipped_notice' );
+
+/**
+ * Let WordPress strip the permanent delete report from the URL once it has been shown.
+ *
+ * Core does this for its own "deleted", "updated" and friends, so without it a page refresh
+ * would show the warning again.
+ *
+ * @since 2.4.6
+ *
+ * @param array $args The query arguments WordPress removes from the current URL.
+ *
+ * @return array The modified query arguments.
+ */
+function woo_st_permanent_delete_removable_query_args( $args ) {
+
+    $args[] = 'woo_st_skipped';
+
+    return $args;
+}
+add_filter( 'removable_query_args', 'woo_st_permanent_delete_removable_query_args' );
 
 // HPOS Order Filters
 function woo_st_custom_order_filters( $order_type, $which ) {
@@ -738,7 +919,6 @@ function woo_st_tab_template( $tab = '' ) {
 
         case 'quick-enhancements':
             $autocomplete_order                    = get_option( WOO_ST_PREFIX . '_autocomplete_order', 0 );
-            $unlock_variations                     = get_option( WOO_ST_PREFIX . '_unlock_variations', 0 );
             $unlock_related_orders                 = get_option( WOO_ST_PREFIX . '_unlock_related_orders', 0 );
             $show_used_coupons                     = get_option( WOO_ST_PREFIX . '_show_used_coupons', 0 );
             $change_add_to_cart                    = get_option( WOO_ST_PREFIX . '_change_add_to_cart', 0 );
@@ -873,16 +1053,6 @@ function woo_st_user_column_values( $value, $column_name, $user_id ) {
 
     return $value;
 }
-
-function woo_st_woocommerce_register_post_type() {
-
-    // So we can view the Edit Product screen for individual Variations
-    $unlock_variations = get_option( WOO_ST_PREFIX . '_unlock_variations', 0 );
-    if ( ! empty( $unlock_variations ) ) {
-        add_filter( 'woocommerce_register_post_type_product_variation', 'woo_st_admin_unlock_variations_screen', 10, 1 );
-    }
-}
-add_action( 'woocommerce_register_post_type', 'woo_st_woocommerce_register_post_type' );
 
 function woo_st_extend_woocommerce_system_status_report() {
 

@@ -3,7 +3,7 @@
  * Plugin Name: Store Toolkit for WooCommerce
  * Plugin URI: https://wordpress.org/plugins/woocommerce-store-toolkit/
  * Description: Store Toolkit includes a growing set of commonly-used WooCommerce administration tools aimed at web developers and store maintainers.
- * Version: 2.4.5
+ * Version: 2.4.6
  * Author: Visser Labs
  * Author URI: https://visser.com.au/
  * License: GPL2
@@ -11,9 +11,10 @@
  * Text Domain: woocommerce-store-toolkit
  * Domain Path: /languages/
  *
- * Tested up to: 6.8.3
+ * Requires at least: 6.6
+ * Tested up to: 7.1
  * WC requires at least: 2.3
- * WC tested up to: 10.3.5
+ * WC tested up to: 11.3
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -27,7 +28,27 @@ define( 'WOO_ST_URL', plugin_dir_url( __FILE__ ) );
 define( 'WOO_ST_TEMPLATE_PATH', WOO_ST_PATH . 'templates/' );
 define( 'WOO_ST_TEMPLATE_URL', WOO_ST_URL . 'templates/' );
 define( 'WOO_ST_PREFIX', 'woo_st' );
-define( 'WOO_ST_VERSION', '2.4.5' );
+define( 'WOO_ST_VERSION', '2.4.6' );
+
+/*
+ * Nonce actions for emptying the cart.
+ *
+ * Both deliberately start with "woocommerce": WC_Session_Handler only swaps the logged-out
+ * user id for the WooCommerce session customer id on the `nonce_user_logged_out` filter when
+ * the action string has that prefix. Without it every guest on the site shares one nonce per
+ * 12-hour tick, which is no CSRF protection at all for guest carts.
+ */
+define( 'WOO_ST_EMPTY_CART_NONCE_ACTION', 'woocommerce_woo_st_empty_cart' );
+define( 'WOO_ST_EMPTY_CART_AJAX_NONCE_ACTION', 'woocommerce_woo_st_empty_cart_ajax' );
+
+/*
+ * The query arguments of the legacy "Empty Cart" link.
+ *
+ * `empty-cart` is a common parameter that a theme or a snippet may also act on, so the
+ * nonce argument below is what identifies a request as one this plugin made.
+ */
+define( 'WOO_ST_EMPTY_CART_QUERY_ARG', 'empty-cart' );
+define( 'WOO_ST_EMPTY_CART_NONCE_ARG', 'woo_st_empty_cart_nonce' );
 
 // Include required files.
 require_once WOO_ST_PATH . 'common/common.php';
@@ -465,19 +486,33 @@ if ( is_admin() ) {
     }
 
     /**
-     * Save quick enhancement settings via AJAX.
+     * Save a quick enhancement setting via AJAX.
+     *
+     * Requires the `manage_woocommerce` capability and the `woo_st_quick_enhancements` nonce, and
+     * answers 403 to a caller without the capability. The setting name is allow-listed in
+     * `woo_st_quick_enhancement_save()`, so an unknown name writes nothing.
+     *
+     * @since 2.3.10
+     * @return void
      */
     function woo_st_ajax_save_quick_enhancement() {
-        // We need to verify the nonce using wp_verify_nonce.
-        if ( ! empty( $_POST ) && wp_verify_nonce( $_REQUEST['_wpnonce'], 'woo_st_quick_enhancements' ) ) {
-            $setting_name  = ( isset( $_POST['setting_name'] ) ? sanitize_text_field( $_POST['setting_name'] ) : false );
-            $setting_value = ( isset( $_POST['setting_value'] ) ? sanitize_text_field( $_POST['setting_value'] ) : false );
-            $extra_data    = ( isset( $_POST['extra_data'] ) ? $_POST['extra_data'] : false );
+        // Quick Enhancements are store-management settings. The nonce is only ever rendered on a
+        // manage_woocommerce screen, so check the capability as well: a leaked or borrowed nonce is
+        // then still not enough to write an option.
+        if ( ! current_user_can( 'manage_woocommerce' ) ) {
+            wp_send_json_error( null, 403 );
+        }
 
-            // Sanitize extra data array one element at a time using array_map.
-            if ( is_array( $extra_data ) ) {
-                $extra_data = array_map( 'sanitize_text_field', $extra_data );
-            }
+        // We need to verify the nonce using wp_verify_nonce.
+        $nonce = ( isset( $_REQUEST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['_wpnonce'] ) ) : '' );
+        if ( ! empty( $_POST ) && wp_verify_nonce( $nonce, 'woo_st_quick_enhancements' ) ) {
+            $setting_name  = ( isset( $_POST['setting_name'] ) ? sanitize_text_field( wp_unslash( $_POST['setting_name'] ) ) : false );
+            $setting_value = ( isset( $_POST['setting_value'] ) ? sanitize_text_field( wp_unslash( $_POST['setting_value'] ) ) : false );
+            // Sanitize the extra data one element at a time. Anything that is not an array is dropped
+            // rather than passed on: the save function iterates this value.
+            $extra_data = ( isset( $_POST['extra_data'] ) && is_array( $_POST['extra_data'] ) )
+                ? array_map( 'sanitize_text_field', wp_unslash( $_POST['extra_data'] ) )
+                : array();
 
             if ( woo_st_quick_enhancement_save( $setting_name, $setting_value, $extra_data ) ) {
                 $message = __( 'Quick Enhancement setting saved.', 'woocommerce-store-toolkit' );

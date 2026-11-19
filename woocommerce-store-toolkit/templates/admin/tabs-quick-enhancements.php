@@ -55,17 +55,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 
     <div class="quick-enhancements-grid-item">
         <div class="box">
-            <h3>Variation Edit Screen</h3>
-            <label class="switch">
-                <input type="checkbox" name="unlock_variations" value="1"<?php checked( $unlock_variations, 1 ); ?>>
-                <span class="slider"></span>
-            </label>
-            <p><?php esc_html_e( 'Allow editing individual product variations with the Edit Product screen.', 'woocommerce-store-toolkit' ); ?></p>
-        </div>
-    </div>
-
-    <div class="quick-enhancements-grid-item">
-        <div class="box">
             <h3>Enable Unit Pricing</h3>
             <label class="switch">
                 <input type="checkbox" name="enable_unit_pricing" value="1"<?php checked( $enable_unit_pricing, 1 ); ?>>

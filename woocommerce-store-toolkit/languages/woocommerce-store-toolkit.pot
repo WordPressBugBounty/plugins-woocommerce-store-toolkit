@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-07-06T03:08:43+00:00\n"
+"POT-Creation-Date: 2026-11-19T02:48:12+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: woocommerce-store-toolkit\n"
@@ -49,54 +49,84 @@ msgstr ""
 msgid "Settings"
 msgstr ""
 
-#: includes/admin.php:174
+#: includes/admin.php:178
+msgid "Sorry, you are not allowed to permanently delete products."
+msgstr ""
+
+#: includes/admin.php:179
+msgid "Permission denied"
+msgstr ""
+
+#: includes/admin.php:222
 msgid "Permanently delete this product"
 msgstr ""
 
-#: includes/admin.php:184
+#: includes/admin.php:222
+#: includes/admin.php:317
+#: includes/admin.php:318
+msgid "Delete Permanently"
+msgstr ""
+
+#: includes/admin.php:245
 msgid "No product to permanently delete has been supplied!"
 msgstr ""
 
-#: includes/admin.php:261
+#: includes/admin.php:256
+msgid "Permanently delete Product failed, could not find original product:"
+msgstr ""
+
+#: includes/admin.php:257
+msgid "Product not found"
+msgstr ""
+
+#: includes/admin.php:353
 msgid "No products to permanently delete have been supplied!"
 msgstr ""
 
-#: includes/admin.php:349
+#. translators: %s: number of submitted items that were not permanently deleted.
+#: includes/admin.php:441
+#, php-format
+msgid "%s item was not permanently deleted: it is not a product, you are not allowed to delete it, or the deletion was blocked."
+msgid_plural "%s items were not permanently deleted: they are not products, you are not allowed to delete them, or the deletions were blocked."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/admin.php:530
 msgid "All billing countries"
 msgstr ""
 
-#: includes/admin.php:368
+#: includes/admin.php:549
 msgid "All shipping countries"
 msgstr ""
 
-#: includes/admin.php:386
+#: includes/admin.php:567
 msgid "All payment methods"
 msgstr ""
 
-#: includes/admin.php:581
-#: includes/admin.php:582
+#: includes/admin.php:762
+#: includes/admin.php:763
 msgid "Other"
 msgstr ""
 
-#: includes/admin.php:597
+#: includes/admin.php:778
 msgid "Stopwatch"
 msgstr ""
 
-#: includes/admin.php:597
+#: includes/admin.php:778
 msgid "seconds"
 msgstr ""
 
-#: includes/admin.php:656
+#: includes/admin.php:837
 #, php-format
 msgid "It looks like a previous nuke failed to clear that dataset, this is common in large catalogues and is likely due to WordPress hitting a memory limit or server timeout. Don't stress, <a href=\"%1$s\">retry %2$s nuke?</a>"
 msgstr ""
 
-#: includes/admin.php:794
+#: includes/admin.php:974
 #, php-format
 msgid "We couldn't load the export template file <code>%1$s</code> within <code>%2$s</code>, this file should be present."
 msgstr ""
 
-#: includes/admin.php:798
+#: includes/admin.php:978
 #: includes/admin/meta_box.php:183
 #: includes/admin/meta_box.php:226
 #: includes/admin/meta_box.php:273
@@ -121,7 +151,7 @@ msgstr ""
 msgid "You can see this error for one of a few common reasons"
 msgstr ""
 
-#: includes/admin.php:800
+#: includes/admin.php:980
 #: includes/admin/meta_box.php:185
 #: includes/admin/meta_box.php:228
 #: includes/admin/meta_box.php:275
@@ -146,7 +176,7 @@ msgstr ""
 msgid "WordPress was unable to create this file when the Plugin was installed or updated"
 msgstr ""
 
-#: includes/admin.php:801
+#: includes/admin.php:981
 #: includes/admin/meta_box.php:186
 #: includes/admin/meta_box.php:229
 #: includes/admin/meta_box.php:276
@@ -171,7 +201,7 @@ msgstr ""
 msgid "The Plugin files have been recently changed and there has been a file conflict"
 msgstr ""
 
-#: includes/admin.php:802
+#: includes/admin.php:982
 #: includes/admin/meta_box.php:187
 #: includes/admin/meta_box.php:230
 #: includes/admin/meta_box.php:277
@@ -196,7 +226,7 @@ msgstr ""
 msgid "The Plugin file has been locked and cannot be opened by WordPress"
 msgstr ""
 
-#: includes/admin.php:804
+#: includes/admin.php:984
 #: includes/admin/meta_box.php:189
 #: includes/admin/meta_box.php:232
 #: includes/admin/meta_box.php:279
@@ -221,21 +251,21 @@ msgstr ""
 msgid "Jump onto our website and download a fresh copy of this Plugin as it might be enough to fix this issue. If this persists get in touch with us."
 msgstr ""
 
-#: includes/admin.php:818
+#: includes/admin.php:998
 msgid "User ID"
 msgstr ""
 
-#: includes/admin.php:854
+#: includes/admin.php:1034
 #: templates/admin/tabs-nuke.php:70
 #: templates/admin/user_orders.php:8
 msgid "Orders"
 msgstr ""
 
-#: includes/admin.php:897
+#: includes/admin.php:1067
 msgid "Image Sizes"
 msgstr ""
 
-#: includes/admin.php:951
+#: includes/admin.php:1121
 msgid "No Image Sizes were available."
 msgstr ""
 
@@ -564,24 +594,31 @@ msgstr ""
 msgid "Changes have been saved."
 msgstr ""
 
-#: includes/functions.php:933
+#: includes/functions.php:931
+msgid "Cart is unavailable."
+msgstr ""
+
+#: includes/functions.php:939
 msgid "Cart is already empty."
 msgstr ""
 
-#: includes/functions.php:958
+#: includes/functions.php:964
 msgid "Auto-complete Order Status"
 msgstr ""
 
-#: includes/functions.php:994
-#: js/empty-cart-frontend.js:47
+#: includes/functions.php:1008
 msgid "Empty Cart"
 msgstr ""
 
-#: includes/functions.php:2656
+#: includes/functions.php:1043
+msgid "That link has expired. Please try emptying your cart again."
+msgstr ""
+
+#: includes/functions.php:2816
 msgid "No dataset type was provided"
 msgstr ""
 
-#: includes/functions.php:2661
+#: includes/functions.php:2821
 msgid "An invalid export type was provided"
 msgstr ""
 
@@ -597,58 +634,58 @@ msgstr ""
 msgid "The plugin is already installed."
 msgstr ""
 
-#: store-toolkit.php:105
+#: store-toolkit.php:126
 msgid "A required $_POST element was not detected so the requested nuke will not proceed"
 msgstr ""
 
-#: store-toolkit.php:249
+#: store-toolkit.php:270
 msgid "No rogue Products were detected."
 msgstr ""
 
-#: store-toolkit.php:266
+#: store-toolkit.php:287
 msgid "Corrupt Product Variations have been deleted."
 msgstr ""
 
-#: store-toolkit.php:283
+#: store-toolkit.php:304
 msgid "Product transients have been refreshed."
 msgstr ""
 
-#: store-toolkit.php:300
+#: store-toolkit.php:321
 msgid "All Subscriptions have been recalculated."
 msgstr ""
 
-#: store-toolkit.php:322
+#: store-toolkit.php:343
 msgid "Sample Products have been generated."
 msgstr ""
 
-#: store-toolkit.php:337
+#: store-toolkit.php:358
 msgid "Sample Orders have been generated."
 msgstr ""
 
-#: store-toolkit.php:431
+#: store-toolkit.php:452
 msgid "The selected WooCommerce and/or WordPress details from the previous screen have been permanently erased from your store. <strong>Ta da!</strong>"
 msgstr ""
 
-#: store-toolkit.php:483
+#: store-toolkit.php:518
 msgid "Quick Enhancement setting saved."
 msgstr ""
 
-#: store-toolkit.php:486
+#: store-toolkit.php:521
 msgid "Quick Enhancement setting could not be saved."
 msgstr ""
 
-#: store-toolkit.php:522
+#: store-toolkit.php:557
 msgid "Failed CRON access, CRON is disabled"
 msgstr ""
 
 #. translators: %s: IP address of the failed CRON attempt.
-#: store-toolkit.php:530
+#: store-toolkit.php:565
 #, php-format
 msgid "Failed CRON attempt from %s, incorrect secret key"
 msgstr ""
 
 #. translators: %s: IP address of the failed CRON attempt.
-#: store-toolkit.php:539
+#: store-toolkit.php:574
 #, php-format
 msgid "Failed CRON attempt from %s, did not match IP whitelist"
 msgstr ""
@@ -1502,46 +1539,42 @@ msgid "This is useful if you have a lot of products and want to keep your media 
 msgstr ""
 
 #: templates/admin/tabs-quick-enhancements.php:63
-msgid "Allow editing individual product variations with the Edit Product screen."
-msgstr ""
-
-#: templates/admin/tabs-quick-enhancements.php:74
 msgid "Display unit pricing (e.g., $1.30 per 100mL) on product pages."
 msgstr ""
 
-#: templates/admin/tabs-quick-enhancements.php:75
+#: templates/admin/tabs-quick-enhancements.php:64
 msgid "You can set the unit pricing in the product metabox on the product page."
 msgstr ""
 
-#: templates/admin/tabs-quick-enhancements.php:80
+#: templates/admin/tabs-quick-enhancements.php:69
 msgid "Order Enhancements"
 msgstr ""
 
-#: templates/admin/tabs-quick-enhancements.php:89
+#: templates/admin/tabs-quick-enhancements.php:78
 msgid "If an order total is zero mark it completed automatically."
 msgstr ""
 
-#: templates/admin/tabs-quick-enhancements.php:100
+#: templates/admin/tabs-quick-enhancements.php:89
 msgid "View a related orders meta box within the Edit Order screen."
 msgstr ""
 
-#: templates/admin/tabs-quick-enhancements.php:111
+#: templates/admin/tabs-quick-enhancements.php:100
 msgid "Display used coupons on the order preview popup."
 msgstr ""
 
-#: templates/admin/tabs-quick-enhancements.php:116
+#: templates/admin/tabs-quick-enhancements.php:105
 msgid "Cart & Checkout Enhancements"
 msgstr ""
 
-#: templates/admin/tabs-quick-enhancements.php:125
+#: templates/admin/tabs-quick-enhancements.php:114
 msgid "Add an Empty Cart button to the cart page. Compatible with both legacy cart & the cart block."
 msgstr ""
 
-#: templates/admin/tabs-quick-enhancements.php:136
+#: templates/admin/tabs-quick-enhancements.php:125
 msgid "Change the Place Order button text on the Checkout page. Compatible with both legacy checkout & the checkout block."
 msgstr ""
 
-#: templates/admin/tabs-quick-enhancements.php:137
+#: templates/admin/tabs-quick-enhancements.php:126
 msgid "Place Order"
 msgstr ""
 
@@ -1781,17 +1814,12 @@ msgstr ""
 msgid "View Growth Tools"
 msgstr ""
 
-#: js/empty-cart-block.js:6
-#: js/empty-cart-block.js:10
-#: js/empty-cart-block.js:13
+#: block.json
+msgctxt "block title"
 msgid "Empty Cart Button"
 msgstr ""
 
-#: js/empty-cart-frontend.js:35
-#: js/empty-cart-frontend.js:39
-msgid "Error emptying cart. Please try again."
-msgstr ""
-
-#: js/empty-cart-frontend.js:47
-msgid "Emptying Cart..."
+#: block.json
+msgctxt "block description"
+msgid "Lets customers clear the cart in one click. Place it inside the Cart block."
 msgstr ""

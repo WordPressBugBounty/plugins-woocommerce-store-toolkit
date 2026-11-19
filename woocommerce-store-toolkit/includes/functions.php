@@ -838,12 +838,10 @@ if ( is_admin() ) {
      * @return bool $success True if the setting was saved successfully, false otherwise.
      */
     function woo_st_quick_enhancement_save( $setting_name, $setting_value, $extra_data = array() ) {
-        $saved = false;
 
         // Only allow saving known settings.
         $quick_enhancements_safe_list = array(
             'autocomplete_order',
-            'unlock_variations',
             'unlock_related_orders',
             'show_used_coupons',
             'change_add_to_cart',
@@ -854,12 +852,16 @@ if ( is_admin() ) {
             'enable_unit_pricing',
         );
 
-        if ( in_array( $setting_name, $quick_enhancements_safe_list, true ) ) {
-            $saved = woo_st_update_option( $setting_name, $setting_value );
+        if ( ! in_array( $setting_name, $quick_enhancements_safe_list, true ) ) {
+            return false;
         }
 
-        // Check for extra data.
-        if ( ! empty( $extra_data ) ) {
+        $saved = woo_st_update_option( $setting_name, $setting_value );
+
+        // Check for extra data. The AJAX handler already drops a non-array value, so the is_array()
+        // here is for any other caller of this global function — `foreach` over a scalar is a PHP 8
+        // warning.
+        if ( is_array( $extra_data ) && ! empty( $extra_data ) ) {
             foreach ( $extra_data as $key => $value ) {
                 woo_st_update_option( $setting_name . '_' . $key, $value );
             }
@@ -923,7 +925,11 @@ if ( is_admin() ) {
     function woo_st_ajax_empty_cart() {
 
         // Security check.
-        check_ajax_referer( 'empty_cart_nonce', 'security' );
+        check_ajax_referer( WOO_ST_EMPTY_CART_AJAX_NONCE_ACTION, 'security' );
+
+        if ( ! function_exists( 'WC' ) || ! WC()->cart ) {
+            wp_send_json_error( array( 'message' => __( 'Cart is unavailable.', 'woocommerce-store-toolkit' ) ) );
+        }
 
         // Check if the cart is not empty.
         if ( WC()->cart->get_cart_contents_count() > 0 ) {
@@ -991,7 +997,15 @@ if ( is_admin() ) {
 
         // Enqueue script only on Cart page.
         if ( is_cart() && $add_empty_cart_button ) {
-            echo '<a class="button wc-empty-cart" href="' . esc_url( wc_get_cart_url() ) . '?empty-cart=true">' . __( 'Empty Cart', 'woocommerce-store-toolkit' ) . '</a>';
+            $empty_cart_url = wp_nonce_url(
+                add_query_arg( WOO_ST_EMPTY_CART_QUERY_ARG, 'true', wc_get_cart_url() ),
+                WOO_ST_EMPTY_CART_NONCE_ACTION,
+                WOO_ST_EMPTY_CART_NONCE_ARG
+            );
+
+            // rel="nofollow" keeps the browser's speculative prefetching (enabled by default
+            // since WP 6.8) from firing this destructive link before the shopper commits to it.
+            echo '<a class="button wc-empty-cart" rel="nofollow" href="' . esc_url( $empty_cart_url ) . '">' . esc_html__( 'Empty Cart', 'woocommerce-store-toolkit' ) . '</a>';
         }
     }
     add_action( 'woocommerce_cart_coupon', 'woo_st_add_empty_cart_button_legacy' );
@@ -1000,9 +1014,39 @@ if ( is_admin() ) {
      * Handle empty cart action.
      */
     function woo_st_handle_empty_cart_action() {
-        if (isset($_GET['empty-cart']) && 'true' === $_GET['empty-cart']) { // phpcs:ignore
-            WC()->cart->empty_cart();
+        // The link this plugin renders always carries both arguments. Anything else is
+        // somebody else's request — `empty-cart` is a common parameter, and a theme or a
+        // snippet may own it — so leave it alone rather than claim it and exit.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- the nonce is verified below, once the request is known to be ours.
+        if ( ! isset( $_GET[ WOO_ST_EMPTY_CART_QUERY_ARG ], $_GET[ WOO_ST_EMPTY_CART_NONCE_ARG ] ) || 'true' !== $_GET[ WOO_ST_EMPTY_CART_QUERY_ARG ] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+            return;
         }
+
+        // Only this Quick Enhancement renders the link, so with it switched off there is no
+        // button for the shopper to have clicked and nothing to report an error about.
+        if ( ! woo_st_get_option( 'add_empty_cart_button', 0 ) ) {
+            return;
+        }
+
+        // Runs on `init`, where the cart is not guaranteed to be built yet.
+        if ( ! function_exists( 'WC' ) || ! WC()->cart ) {
+            return;
+        }
+
+        // The link is always rendered with a nonce, so an unsigned request is either stale
+        // or forged and must not be allowed to clear a visitor's cart.
+        $nonce = sanitize_key( wp_unslash( $_GET[ WOO_ST_EMPTY_CART_NONCE_ARG ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+        if ( ! wp_verify_nonce( $nonce, WOO_ST_EMPTY_CART_NONCE_ACTION ) ) {
+            // Tell the shopper rather than silently reloading an unchanged cart: a nonce that
+            // has aged out (or been served from a cached page) is the likely cause.
+            wc_add_notice( __( 'That link has expired. Please try emptying your cart again.', 'woocommerce-store-toolkit' ), 'error' );
+
+            wp_safe_redirect( wc_get_cart_url() );
+            exit;
+        }
+
+        WC()->cart->empty_cart();
     }
     add_action( 'init', 'woo_st_handle_empty_cart_action' );
 
@@ -1026,45 +1070,9 @@ if ( is_admin() ) {
     add_filter( 'woocommerce_order_button_text', 'woo_st_filter_place_order_button_legacy' );
 
     /**
-     * Register custom block script and style.
-     */
-    function woo_st_enqueue_custom_block_assets() {
-        wp_register_script(
-            'woo-st-empty-cart-block',
-            WOO_ST_URL . 'dist/empty-cart-block.js',
-            array( 'wp-blocks', 'wp-element', 'wp-editor', 'wc-blocks' ),
-            filemtime( WOO_ST_PATH . 'dist/empty-cart-block.js' ),
-            true
-        );
-
-        register_block_type(
-            'custom/empty-cart',
-            array(
-                'editor_script' => 'woo-st-empty-cart-block',
-            )
-        );
-    }
-    add_action( 'init', 'woo_st_enqueue_custom_block_assets' );
-
-    /**
      * Enqueue custom JavaScript for Cart & Checkout blocks.
      */
     function woo_st_enqueue_custom_block_scripts() {
-        // Check if the Add Empty Cart Button Quick Enhancement is enabled.
-        $add_empty_cart_button = woo_st_get_option( 'add_empty_cart_button', 0 );
-
-        // Enqueue script only on Cart page.
-        if ( is_cart() && $add_empty_cart_button ) {
-            wp_enqueue_script( 'woo-st-empty-cart-frontend', WOO_ST_URL . 'dist/empty-cart-frontend.js', array( 'wp-element', 'wp-i18n', 'wp-data', 'wp-dom-ready' ), '1.0', true );
-            wp_localize_script(
-                'woo-st-empty-cart-frontend',
-                'woo_st_empty_cart_params',
-                array(
-                    'empty_cart_nonce' => wp_create_nonce( 'empty_cart_nonce' ),
-                )
-            );
-        }
-
         // Check if the Place Order Button Quick Enhancement is enabled.
         $place_order_button      = woo_st_get_option( 'place_order_button', 0 );
         $place_order_button_text = woo_st_get_option( 'place_order_button_0', '', true );
@@ -1082,6 +1090,72 @@ if ( is_admin() ) {
         }
     }
     add_action( 'wp_enqueue_scripts', 'woo_st_enqueue_custom_block_scripts' );
+
+    /**
+     * Enqueue the Empty Cart Button bundle wherever the WooCommerce Cart block renders.
+     *
+     * Hooked to the Cart block's own render rather than to `is_cart()` so that the bundle —
+     * and the `wc-blocks-checkout` dependency tree it pulls in, around 340 KB of cart and
+     * checkout block code — never loads on a classic `[woocommerce_cart]` page, where
+     * woo_st_add_empty_cart_button_legacy() already renders the button in PHP.
+     *
+     * This covers the Quick Enhancement's auto-injected button only. A block the merchant
+     * placed gets the same bundle through the block's view script, which WordPress enqueues
+     * by itself wherever that block renders.
+     *
+     * @since 2.4.6
+     *
+     * @param string $block_content The rendered Cart block markup.
+     *
+     * @return string The markup, unchanged.
+     */
+    function woo_st_maybe_enqueue_empty_cart_frontend( $block_content ) {
+
+        if ( woo_st_get_option( 'add_empty_cart_button', 0 ) ) {
+            wp_enqueue_script( 'woo-st-empty-cart-frontend' );
+        }
+
+        return $block_content;
+    }
+    add_filter( 'render_block_woocommerce/cart', 'woo_st_maybe_enqueue_empty_cart_frontend' );
+
+    /**
+     * Attach the Empty Cart Button bundle's parameters, when the bundle is on the page.
+     *
+     * Run just before the footer scripts print rather than on `wp_enqueue_scripts`, because
+     * both routes that enqueue this bundle — the Cart block render filter above and the
+     * block's own view script — fire while the page renders, which is after
+     * `wp_enqueue_scripts` has run. Gating on the handle also keeps the nonce mint off every
+     * other front end request.
+     *
+     * @since 2.4.6
+     */
+    function woo_st_localize_empty_cart_frontend() {
+
+        if ( ! wp_script_is( 'woo-st-empty-cart-frontend', 'enqueued' ) ) {
+            return;
+        }
+
+        wp_localize_script(
+            'woo-st-empty-cart-frontend',
+            'woo_st_empty_cart_params',
+            array(
+                // Minted this late so the WooCommerce session is certainly up: for a guest
+                // the nonce is bound to that session.
+                'empty_cart_nonce' => wp_create_nonce( WOO_ST_EMPTY_CART_AJAX_NONCE_ACTION ),
+                // Supplied here rather than read from WooCommerce's wc_cart_fragments_params
+                // global, which is only printed when cart fragments are enabled and is not
+                // guaranteed to exist on a block based Cart page. Relative so it cannot end up
+                // cross-scheme under FORCE_SSL_ADMIN and drop the session cookie.
+                'ajax_url'         => admin_url( 'admin-ajax.php', 'relative' ),
+                // Whether the Quick Enhancement should append a button of its own. '1'/'' and
+                // not 1/0: wp_localize_script() stringifies every value, and the string "0" is
+                // truthy in JavaScript.
+                'auto_inject'      => woo_st_get_option( 'add_empty_cart_button', 0 ) ? '1' : '',
+            )
+        );
+    }
+    add_action( 'wp_print_footer_scripts', 'woo_st_localize_empty_cart_frontend', 9 );
 
     /**
      * Adjust the number of products displayed on the Shop page.
@@ -1103,17 +1177,103 @@ if ( is_admin() ) {
 }
 
 /**
- * Unlocks the Variations screen for WooCommerce 3.0+.
+ * Reads a built asset's generated dependency/version manifest from dist/.
  *
- * @param array $args The arguments for unlocking the Variations screen.
+ * The manifests are produced by @wordpress/scripts and list the handles webpack resolved as
+ * externals. Handles a bundle reaches through a runtime global instead of an import are not
+ * in there, so callers pass those in and get the merged list back.
  *
- * @return array $args The arguments for unlocking the Variations screen.
+ * @since 2.4.6
+ *
+ * @param string $name         The dist entry name, without extension.
+ * @param array  $dependencies Extra script handles the bundle needs.
+ *
+ * @return array The merged 'dependencies' array and the asset 'version'.
  */
-function woo_st_admin_unlock_variations_screen( $args ) {
+function woo_st_get_dist_asset( $name, $dependencies = array() ) {
 
-    $args['show_ui'] = true;
-    return $args;
+    static $manifests = array();
+
+    $name = basename( $name );
+
+    if ( ! isset( $manifests[ $name ] ) ) {
+        $manifest = array(
+            'dependencies' => array(),
+            'version'      => WOO_ST_VERSION,
+        );
+
+        $asset_file = WOO_ST_PATH . 'dist/' . $name . '.asset.php';
+
+        if ( is_readable( $asset_file ) ) {
+            $generated = include $asset_file;
+
+            if ( is_array( $generated ) ) {
+                $manifest = wp_parse_args( $generated, $manifest );
+            }
+        }
+
+        $manifests[ $name ] = $manifest;
+    }
+
+    $asset = $manifests[ $name ];
+
+    $asset['dependencies'] = array_values( array_unique( array_merge( (array) $asset['dependencies'], $dependencies ) ) );
+
+    return $asset;
 }
+
+/**
+ * Register the Empty Cart Button block and its scripts.
+ *
+ * Registered unconditionally: the block editor runs inside wp-admin, so registering this
+ * from the front end branch above would leave the block missing from the inserter.
+ *
+ * The block's metadata lives in block.json — its name, the WooCommerce cart areas it may be
+ * placed in, its category and its supports — so that PHP, the editor bundle and the front
+ * end bundle all read one copy of it. WooCommerce only offers a third party block inside one
+ * of its cart areas when the block names that area as a parent, and the front end hydration
+ * matches the saved markup to its component by the same name, so a drift between two copies
+ * would quietly stop the block being offered or stop it rendering.
+ *
+ * The front end bundle is attached as the block's view script rather than enqueued from a
+ * `has_block()` test, because `has_block()` only scans the Cart page's own post content —
+ * it cannot see a block placed in a block theme template, a template part or a synced
+ * pattern. WordPress enqueues a view script wherever the block actually renders.
+ *
+ * @since 2.4.6
+ */
+function woo_st_register_empty_cart_block() {
+
+    $block_asset = woo_st_get_dist_asset( 'empty-cart-block' );
+
+    wp_register_script(
+        'woo-st-empty-cart-block',
+        WOO_ST_URL . 'dist/empty-cart-block.js',
+        $block_asset['dependencies'],
+        $block_asset['version'],
+        true
+    );
+
+    // `wc-blocks-checkout` is reached through the `wc.blocksCheckout` runtime global, so it
+    // is not in the generated manifest and has to be declared here.
+    $frontend_asset = woo_st_get_dist_asset( 'empty-cart-frontend', array( 'wc-blocks-checkout' ) );
+
+    wp_register_script(
+        'woo-st-empty-cart-frontend',
+        WOO_ST_URL . 'dist/empty-cart-frontend.js',
+        $frontend_asset['dependencies'],
+        $frontend_asset['version'],
+        true
+    );
+
+    // Without these the __() calls inside both bundles stay English in every locale, since
+    // load_plugin_textdomain() only covers PHP.
+    wp_set_script_translations( 'woo-st-empty-cart-block', 'woocommerce-store-toolkit', WOO_ST_PATH . 'languages' );
+    wp_set_script_translations( 'woo-st-empty-cart-frontend', 'woocommerce-store-toolkit', WOO_ST_PATH . 'languages' );
+
+    register_block_type( WOO_ST_PATH . 'block.json' );
+}
+add_action( 'init', 'woo_st_register_empty_cart_block' );
 
 /**
  * Returns date of first Order received, any status
