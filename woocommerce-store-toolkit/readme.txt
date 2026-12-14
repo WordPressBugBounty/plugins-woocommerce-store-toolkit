@@ -4,8 +4,8 @@ Contributors: jkohlbach, RymeraWebCo, visser.labs, smub
 Donate link: https://visser.com.au/
 Tags: woocommerce booster, woocommerce tools, woocommerce extensions, store toolkit, delete orders
 Requires at least: 6.6
-Tested up to: 7.1
-Stable tag: 2.4.6
+Tested up to: 7.2
+Stable tag: 2.4.7
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -139,6 +139,11 @@ https://visser.com.au/contact/
 
 == Changelog ==
 
+= 2.4.7 =
+* Bug Fix: Related orders box always says "No other Orders were found." on guest orders
+* Bug Fix: Related orders links reopen the same order on HPOS stores
+* Bug Fix: Security: Improved permission checks
+
 = 2.4.6 =
 * Improvement: Store Toolkit now requires WordPress 6.6 or newer. Sites on older WordPress versions stay on 2.4.5.
 * Bug Fix: The empty cart button block was missing from the cart block's block list.
@@ -150,7 +155,7 @@ https://visser.com.au/contact/
 
 [See changelog.txt for the changelog of previous versions](https://plugins.trac.wordpress.org/browser/woocommerce-store-toolkit/trunk/changelog.txt).
 
-== Upgrade Notice == 
+== Upgrade Notice ==
 
 
 

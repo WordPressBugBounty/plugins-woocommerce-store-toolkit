@@ -3,7 +3,7 @@
  * Plugin Name: Store Toolkit for WooCommerce
  * Plugin URI: https://wordpress.org/plugins/woocommerce-store-toolkit/
  * Description: Store Toolkit includes a growing set of commonly-used WooCommerce administration tools aimed at web developers and store maintainers.
- * Version: 2.4.6
+ * Version: 2.4.7
  * Author: Visser Labs
  * Author URI: https://visser.com.au/
  * License: GPL2
@@ -12,7 +12,7 @@
  * Domain Path: /languages/
  *
  * Requires at least: 6.6
- * Tested up to: 7.1
+ * Tested up to: 7.2
  * WC requires at least: 2.3
  * WC tested up to: 11.3
  */
@@ -28,7 +28,7 @@ define( 'WOO_ST_URL', plugin_dir_url( __FILE__ ) );
 define( 'WOO_ST_TEMPLATE_PATH', WOO_ST_PATH . 'templates/' );
 define( 'WOO_ST_TEMPLATE_URL', WOO_ST_URL . 'templates/' );
 define( 'WOO_ST_PREFIX', 'woo_st' );
-define( 'WOO_ST_VERSION', '2.4.6' );
+define( 'WOO_ST_VERSION', '2.4.7' );
 
 /*
  * Nonce actions for emptying the cart.
@@ -97,12 +97,13 @@ function woo_st_declare_hpos_compatibility() {
 }
 add_action( 'before_woocommerce_init', 'woo_st_declare_hpos_compatibility' );
 
+// Register our install script for first time install. This must run in every context, so that an
+// activation through WP-CLI or the REST API also generates the CRON secret key.
+require_once WOO_ST_PATH . 'includes/install.php';
+register_activation_hook( __FILE__, 'woo_st_install' );
+
 if ( is_admin() ) {
     /* Start of: WordPress Administration */
-
-    // Register our install script for first time install.
-    include_once WOO_ST_PATH . 'includes/install.php';
-    register_activation_hook( __FILE__, 'woo_st_install' );
 
     /**
      * Initialize Store Toolkit admin functionality.
@@ -553,13 +554,23 @@ if ( is_admin() ) {
         }
 
         // Return silent response and record to error log if CRON support is disabled, bad secret key provided or IP whitelist is in effect.
-        if ( 0 === woo_st_get_option( 'enable_cron', 0 ) ) {
+        // The option is the string "0" or "1" after the Settings screen is saved, so cast it before the compare.
+        if ( 1 !== (int) woo_st_get_option( 'enable_cron', 0 ) ) {
             woo_st_error_log( sprintf( 'Error: %s', __( 'Failed CRON access, CRON is disabled', 'woocommerce-store-toolkit' ) ) );
             return;
         }
 
-        $key = ( isset( $_GET['key'] ) ? sanitize_text_field( $_GET['key'] ) : '' ); // phpcs:ignore
-        if ( woo_st_get_option( 'secret_key', '' ) !== $key ) {
+        // An empty or short secret key never gives access.
+        $secret_key = (string) woo_st_get_option( 'secret_key', '' );
+        if ( ! woo_st_secret_key_is_strong( $secret_key ) ) {
+            woo_st_error_log( sprintf( 'Error: %s', __( 'Failed CRON access, the CRON secret key is missing or too short', 'woocommerce-store-toolkit' ) ) );
+            return;
+        }
+
+        $key = ( isset( $_GET['key'] ) ? sanitize_text_field( wp_unslash( $_GET['key'] ) ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The secret key authenticates this request.
+        // Older versions of the Settings screen saved the key with its slashes, so a key with a quote or a backslash was
+        // stored as, for example, abc\'def. Also accept the slashed form of the request key, so that such a key works.
+        if ( ! hash_equals( $secret_key, $key ) && ! hash_equals( $secret_key, wp_slash( $key ) ) ) {
             $ip_address = woo_st_get_visitor_ip_address();
             // translators: %s: IP address of the failed CRON attempt.
             woo_st_error_log( sprintf( 'Error: %s', sprintf( __( 'Failed CRON attempt from %s, incorrect secret key', 'woocommerce-store-toolkit' ), $ip_address ) ) );

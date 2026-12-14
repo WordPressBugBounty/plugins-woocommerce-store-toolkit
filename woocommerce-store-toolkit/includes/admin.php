@@ -455,6 +455,62 @@ function woo_st_permanent_delete_skipped_notice() {
 add_action( 'admin_notices', 'woo_st_permanent_delete_skipped_notice' );
 
 /**
+ * Warn the store owner when CRON nuke is on and the stored CRON secret key is too short.
+ *
+ * A plugin update does not run the activation hook, so a site that used a short key before 2.4.7 keeps it. The CRON
+ * endpoint refuses every request with that key, so this notice tells the store owner that the scheduled job stopped.
+ * The Settings tab shows its own warning, so this notice does not show there. The notice goes away when the store
+ * owner saves the settings, because the save replaces the short key. The CRON job URL must then use the new key.
+ *
+ * @since 2.4.7
+ *
+ * @return void
+ */
+function woo_st_cron_short_secret_key_notice() {
+
+    if ( ! current_user_can( 'manage_woocommerce' ) ) {
+        return;
+    }
+
+    if ( 1 !== (int) woo_st_get_option( 'enable_cron', 0 ) ) {
+        return;
+    }
+
+    if ( woo_st_secret_key_is_strong( woo_st_get_option( 'secret_key', '' ) ) ) {
+        return;
+    }
+
+    // Read only check of the current screen; nothing is changed here.
+    $page = ( isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+    $tab  = ( isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+    if ( 'store-toolkit' === $page && 'settings' === $tab ) {
+        return;
+    }
+
+    $settings_url = add_query_arg(
+        array(
+            'page' => 'store-toolkit',
+            'tab'  => 'settings',
+        ),
+        admin_url( 'admin.php' )
+    ) . '#cron-exports';
+
+    printf(
+        '<div id="woo-st-cron-short-key-notice" class="notice notice-error"><p>%s <a href="%s">%s</a></p></div>',
+        esc_html(
+            sprintf(
+                /* translators: %d: the minimum number of characters in the CRON secret key. */
+                __( 'Store Toolkit: CRON nuke is on, but the CRON secret key is missing or has fewer than %d characters. Store Toolkit refuses every CRON request. Save the settings to generate a new key, then put the new key in the URL of your CRON job.', 'woocommerce-store-toolkit' ),
+                WOO_ST_MIN_SECRET_KEY_LENGTH
+            )
+        ),
+        esc_url( $settings_url ),
+        esc_html__( 'Go to the Store Toolkit settings', 'woocommerce-store-toolkit' )
+    );
+}
+add_action( 'admin_notices', 'woo_st_cron_short_secret_key_notice' );
+
+/**
  * Let WordPress strip the permanent delete report from the URL once it has been shown.
  *
  * Core does this for its own "deleted", "updated" and friends, so without it a page refresh

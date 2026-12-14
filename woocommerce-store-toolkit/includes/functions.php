@@ -822,7 +822,15 @@ if ( is_admin() ) {
             woo_st_admin_notice( $message );
         }
         woo_st_update_option( 'enable_cron', $enable_cron );
-        woo_st_update_option( 'secret_key', sanitize_text_field( $_POST['secret_key'] ) );
+
+        // An empty or short secret key is not allowed, so generate a new one.
+        $secret_key = ( isset( $_POST['secret_key'] ) ? sanitize_text_field( wp_unslash( $_POST['secret_key'] ) ) : '' );
+        if ( ! woo_st_secret_key_is_strong( $secret_key ) ) {
+            $secret_key = woo_st_generate_secret_key();
+            // translators: %d: the minimum number of characters in the CRON secret key.
+            woo_st_admin_notice( sprintf( __( 'The CRON secret key must have at least %d characters. A new secret key has been generated.', 'woocommerce-store-toolkit' ), WOO_ST_MIN_SECRET_KEY_LENGTH ) );
+        }
+        woo_st_update_option( 'secret_key', $secret_key );
 
         $message = __( 'Changes have been saved.', 'woocommerce-store-toolkit' );
         woo_st_admin_notice( $message );
@@ -1904,7 +1912,7 @@ function woo_st_clear_dataset( $export_type = '', $data = false ) {
                 }
 
                 // I don't get any pleasure out of doing this bit...
-                wp_cache_delete( $post_type );
+                woo_st_clear_post_count_cache( $post_type );
 
                 // Check if count hasn't budged and we're in a permanent loop
                 if ( $count == woo_st_return_count( 'coupon' ) ) {
@@ -2059,7 +2067,7 @@ function woo_st_clear_dataset( $export_type = '', $data = false ) {
                 }
 
                 // I don't get any pleasure out of doing this bit...
-                wp_cache_delete( $post_type );
+                woo_st_clear_post_count_cache( $post_type );
 
                 // Check if count hasn't budged and we're in a permanent loop
                 if ( $count == woo_st_return_count( 'credit_card' ) ) {
@@ -2362,7 +2370,7 @@ function woo_st_clear_dataset( $export_type = '', $data = false ) {
                 }
 
                 // I don't get any pleasure out of doing this bit...
-                wp_cache_delete( $post_type );
+                woo_st_clear_post_count_cache( $post_type );
 
                 // Check if count hasn't budged and we're in a permanent loop
                 if ( $count == woo_st_return_count( 'post' ) ) {
@@ -2801,6 +2809,27 @@ function woo_st_get_visitor_ip_address() {
 }
 
 /**
+ * Clear the cached post count of a post type.
+ *
+ * The nuke loops count again after each batch of deletes. wp_count_posts() keeps its result in the object cache for
+ * the full request, so without this the second count does not change and the loop stops after the first batch.
+ *
+ * Uses the private core function _count_posts_cache_key() (since WordPress 3.9), which builds the cache key that
+ * wp_count_posts() reads. If core removes that function, the key falls back to the format that it uses today, so a
+ * nuke never stops with a fatal error after some records are already deleted.
+ *
+ * @since 2.4.7
+ *
+ * @param string $post_type The post type.
+ * @return void
+ */
+function woo_st_clear_post_count_cache( $post_type ) {
+
+    $key = ( function_exists( '_count_posts_cache_key' ) ? _count_posts_cache_key( $post_type ) : 'posts-' . $post_type );
+    wp_cache_delete( $key, 'counts' );
+}
+
+/**
  * Cron nuke support.
  *
  * @return bool $output True if successful, false otherwise.
@@ -2809,15 +2838,21 @@ function woo_st_cron_nuke() {
 
     $output = false;
 
-    // Let's prepare the nuke data
-    $datasets = apply_filters( 'woo_st_cron_allowed_dataset_types', array_keys( woo_st_get_dataset_types() ) );
-    $type     = ( isset( $_GET['type'] ) ? sanitize_text_field( $_GET['type'] ) : $type );
+    /**
+     * Filter the datasets that the CRON nuke endpoint accepts.
+     *
+     * @since 2.4.7 The list holds dataset names. Before, it held the integer indexes of woo_st_get_dataset_types().
+     *
+     * @param string[] $datasets Dataset names, for example 'coupon' or 'tax_rate'.
+     */
+    $datasets = apply_filters( 'woo_st_cron_allowed_dataset_types', woo_st_get_dataset_types() );
+    $type     = ( isset( $_GET['type'] ) ? sanitize_text_field( wp_unslash( $_GET['type'] ) ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- woo_st_cron() checks the secret key first.
     if ( empty( $type ) ) {
         woo_st_error_log( sprintf( 'Error: %s', __( 'No dataset type was provided', 'woocommerce-store-toolkit' ) ) );
         return;
     }
-    // Check that the type is in the list of allowed datasets
-    if ( ! in_array( $type, $datasets ) ) {
+    // Check that the type is in the list of allowed dataset names. A strict compare stops a loose match, for example "coupon" == 0 on PHP 7.
+    if ( ! in_array( $type, (array) $datasets, true ) ) {
         woo_st_error_log( sprintf( 'Error: %s', __( 'An invalid export type was provided', 'woocommerce-store-toolkit' ) ) );
         return;
     }

@@ -1,13 +1,9 @@
 == Changelog ==
 
-= 2.4.6 =
-* Improvement: Store Toolkit now requires WordPress 6.6 or newer. Sites on older WordPress versions stay on 2.4.5.
-* Bug Fix: The empty cart button block was missing from the cart block's block list.
-* Bug Fix: Hardening the empty cart link.
-* Bug Fix: A plain "?empty-cart=true" link without a nonce no longer empties the cart.
-* Bug Fix: Empty cart links no longer work while the "Add Empty Cart Button" quick enhancement is off. The empty cart button block is not affected.
-* Bug Fix: Add a permission check to the bulk product delete action.
-* Bug Fix: Remove the "Unlock the Edit Product screen for Product Variations" quick enhancement, which showed an empty variation edit screen.
+= 2.4.7 =
+* Bug Fix: Related orders box always says "No other Orders were found." on guest orders
+* Bug Fix: Related orders links reopen the same order on HPOS stores
+* Bug Fix: Security: Improved permission checks
 
 = 2.4.5 =
 * Feature: Add SaveTo Wishlist Lite for WooCommerce as a 1-click install option on the About page.

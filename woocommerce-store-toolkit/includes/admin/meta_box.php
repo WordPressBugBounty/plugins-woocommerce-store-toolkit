@@ -283,7 +283,14 @@ function woo_st_order_items_data_meta_box( $post_or_order_object ) {
 
 function woo_st_order_refunds_data_meta_box( $post_or_order_object ) {
     if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
-        $order         = ( $post_or_order_object instanceof WP_Post ) ? wc_get_order( $post_or_order_object->ID ) : $post_or_order_object;
+        $order = ( $post_or_order_object instanceof WP_Post ) ? wc_get_order( $post_or_order_object->ID ) : $post_or_order_object;
+
+        // wc_get_order() hands back false for anything that is not a readable Order, and
+        // get_refunds() is only defined on WC_Order.
+        if ( ! $order instanceof WC_Order ) {
+            return;
+        }
+
         $order_refunds = $order->get_refunds();
 
         $type     = 'refund';
@@ -317,46 +324,104 @@ function woo_st_order_refunds_data_meta_box( $post_or_order_object ) {
     }
 }
 
+/**
+ * Render the Related Orders meta box on the Order edit screen.
+ *
+ * Lists the other Orders that belong to the same shopper: the linked customer account when the
+ * Order has one, otherwise the Orders that share its Billing e-mail address.
+ *
+ * @param WP_Post|WC_Order $post_or_order_object The Order being edited, as a Post on the legacy
+ *                                               Order screen and as an Order under High-Performance
+ *                                               Order Storage.
+ * @return void
+ */
 function woo_st_order_related_orders_meta_box( $post_or_order_object ) {
 
     $orders   = array();
-    $order    = ( $post_or_order_object instanceof WP_Post ) ? wc_get_order( $post_or_order_object->ID ) : $post_or_order_object;
-    $user_id  = $order->get_customer_id();
     $matching = false;
+    $order    = ( $post_or_order_object instanceof WP_Post ) ? wc_get_order( $post_or_order_object->ID ) : $post_or_order_object;
 
-    if ( ! empty( $user_id ) ) {
-        $matching = 'user_id';
-        // Check if a User has been linked to this Order.
-        $args   = array(
-            'return' => 'ids',
-        );
-        $orders = woo_st_get_user_orders( $user_id, $args );
-    } else {
-        $matching = 'billing_email';
-        // Fallback to the Billing e-mail address
-        $billing_email = get_post_meta( $post_id, '_billing_email', true );
-        if ( ! empty( $billing_email ) ) {
-            $post_type = 'shop_order';
-            $args      = array(
-                'post_type' => $post_type,
-                'fields'    => 'ids',
-            );
+    // wc_get_order() hands back false for anything that is not a readable Order. Everything that
+    // looks a shopper up reads the Order object, so it is all skipped. This is a wrapper rather
+    // than the early return the Refunds box above uses, because the template below still has to
+    // run: the box renders its "no other Orders were found" state instead of coming out empty.
+    if ( $order instanceof WC_Order ) {
 
-            $args['post_status']  = ( function_exists( 'wc_get_order_statuses' ) ? apply_filters( 'woo_st_order_post_status', array_keys( wc_get_order_statuses() ) ) : 'any' );
-            $args['meta_query'][] = array(
-                'key'   => '_billing_email',
-                'value' => $billing_email,
-            );
-            $order_ids            = new WP_Query( $args );
-            $orders               = ( ! empty( $order_ids->posts ) ? $order_ids->posts : false );
+        $user_id = $order->get_customer_id();
+
+        /**
+         * Filter the most Orders the Related Orders box looks up.
+         *
+         * Both lookups below are unbounded by default. That is what the account branch has always
+         * done; the Billing e-mail branch inherited get_option( 'posts_per_page' ) before this fix,
+         * but it never returned anything, so there is no capped behaviour to preserve. A store that
+         * puts one placeholder Billing e-mail on many guest Orders — a POS or a phone order desk
+         * — renders every one of them in the sidebar, and can cap that here.
+         *
+         * The Order on screen is dropped from the list after the lookup, so a capped list holds
+         * one fewer entry whenever the cap caught it.
+         *
+         * @param int      $limit The most Orders to look up. Return a positive integer to cap the
+         *                        list. -1 means no limit, and so does every other value below 1,
+         *                        including 0: an out-of-contract value is normalised to -1 rather
+         *                        than passed on, because the two Order stores read one differently.
+         * @param WC_Order $order The Order whose box is being rendered.
+         */
+        $limit = (int) apply_filters( 'woo_st_related_orders_limit', -1, $order );
+
+        // HPOS takes 0 as "LIMIT 0" while WP_Query coerces it to 1, and HPOS ignores a value below
+        // -1 while WP_Query takes its absolute value. Normalising keeps one answer for both.
+        if ( $limit < 1 ) {
+            $limit = -1;
         }
-    }
 
-    // Remove this Order from the list.
-    if ( ! empty( $orders ) ) {
-        $needle = array_search( $order->get_id(), $orders );
-        if ( false !== $needle ) {
-            unset( $orders[ $needle ] );
+        if ( ! empty( $user_id ) ) {
+            $matching = 'user_id';
+            // Check if a User has been linked to this Order. The Order type is pinned for the
+            // same reason as the Billing e-mail branch below: WC_Order_Query's own default is
+            // wc_get_order_types( 'view-orders' ), which also covers Refunds and any third-party
+            // Order type that does not exclude itself from the Order views.
+            $args   = array(
+                'limit'  => $limit,
+                'return' => 'ids',
+                'type'   => 'shop_order',
+            );
+            $orders = woo_st_get_user_orders( $user_id, $args );
+        } else {
+            $matching = 'billing_email';
+            // Fallback to the Billing e-mail address.
+            $billing_email = $order->get_billing_email();
+            if ( ! empty( $billing_email ) ) {
+                // WC_Order_Query reads the Billing e-mail from wherever the store keeps its Orders,
+                // so this matches on both the legacy Posts tables and High-Performance Order
+                // Storage. The Order type is pinned because the query's own default also covers
+                // Refunds. The limit is pinned because the query's own default is
+                // get_option( 'posts_per_page' ), which would truncate the list without saying so;
+                // the filtered value above is used instead, so both branches cap the same way.
+                $args = array(
+                    'limit'         => $limit,
+                    'return'        => 'ids',
+                    'type'          => 'shop_order',
+                    'billing_email' => $billing_email,
+                    /**
+                     * Filter the Order statuses the Related Orders box looks through.
+                     *
+                     * @param string[] $statuses wc- prefixed Order statuses, passed to WC_Order_Query.
+                     */
+                    'status'        => apply_filters( 'woo_st_order_post_status', array_keys( wc_get_order_statuses() ) ),
+                );
+
+                $order_query = new WC_Order_Query( $args );
+                $orders      = $order_query->get_orders();
+            }
+        }
+
+        // Remove this Order from the list.
+        if ( ! empty( $orders ) ) {
+            $needle = array_search( $order->get_id(), $orders, true );
+            if ( false !== $needle ) {
+                unset( $orders[ $needle ] );
+            }
         }
     }
 
